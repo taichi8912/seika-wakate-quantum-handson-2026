@@ -82,6 +82,7 @@ jupyter notebook   # PartA_*.ipynb / PartB_*.ipynb を開いて上から実行
 株式会社BlueMeme 研究員 ／ 九州大学 生体防御医学研究所 長﨑研究室 共同研究者
 
 - X (Twitter): [@TaichiMResearch](https://x.com/TaichiMResearch)
+- LinkedIn: [taichi-matsubara](https://www.linkedin.com/in/taichi-matsubara-5057011a7)
 - GitHub: [@taichi8912](https://github.com/taichi8912)
 - ブログ (LeapLeaper): [著者ページ](https://www.leapleaper.jp/author-list/matsubarataichi)
 

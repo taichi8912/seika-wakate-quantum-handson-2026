@@ -29,6 +29,7 @@ LINKS_FOOTER = r"""
 
 - **開発者**: 松原 太一 (Taichi Matsubara), 博士(理学) — 株式会社BlueMeme 研究員 / 九州大学 生体防御医学研究所 長﨑研究室 共同研究者
 - **X (Twitter)**: [@TaichiMResearch](https://x.com/TaichiMResearch)
+- **LinkedIn**: [taichi-matsubara](https://www.linkedin.com/in/taichi-matsubara-5057011a7)
 - **株式会社BlueMeme**: <https://www.bluememe.jp/>
 - **九州大学 生体防御医学研究所 (MIB)**: <https://www.bioreg.kyushu-u.ac.jp/>
 - **長﨑研究室 (Nagasaki Lab)**: <https://nagasakilab.csml.org/>
