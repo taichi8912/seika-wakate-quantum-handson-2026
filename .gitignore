@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Jupyter
+.ipynb_checkpoints/
+*-checkpoint.ipynb
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Local execution artifacts
+exec_check/
+*.log
