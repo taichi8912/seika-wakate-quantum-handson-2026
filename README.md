@@ -38,19 +38,19 @@
 ## 内容
 
 ### PART A — 量子計算の基礎 [`PartA_quantum_computing_basics.ipynb`](PartA_quantum_computing_basics.ipynb)
-量子ビット・ゲート・測定・もつれを、PennyLane で実際に動かします。
+量子ビット・ゲート・測定・もつれを、PennyLane で実際に動かします（概念 → コード → 結果の読み解き、の順で積み上げ）。
 
-- 量子ビットと状態ベクトル、**ブロッホ球**による可視化
-- 1量子ビットゲート ($X, H, R_Y, R_Z$) と**測定 (Born則)**
-- **重ね合わせと干渉**、量子乱数生成器
-- テンソル積・2量子ビット・**量子もつれ (Bell状態)**
+- 量子ビットと状態ベクトル、`device` と `QNode`、**ブロッホ球**による可視化
+- 1量子ビットゲート（パウリ $X, Y, Z$、アダマール $H$、**パウリ回転** $R_X, R_Y, R_Z$）と、ブロッホ球での回転の意味
+- **測定 (Born則)**・量子乱数・**重ね合わせと干渉**、参加型クイズ（測定分布を予想）
+- テンソル積・量子ビット数に対する**指数的な広がり** $2^n$・**量子もつれ (Bell状態)**
 
 ### PART B — 量子機械学習 [`PartB_quantum_machine_learning.ipynb`](PartB_quantum_machine_learning.ipynb)
 「学習する量子回路」を作り、最後に **QTFPred** の量子回路を実機構成で再現します。
 
 - 量子回路学習 (QCL) の4ステップ、ニューラルネットとの対応
 - データの **Angle encoding**、変分量子回路、期待値測定と勾配学習
-- トイデータでの**二値分類**（学習曲線・決定境界）と **data re-uploading**
+- **非線形関数の近似（回帰）**：量子回路で $\sin(2\pi x)$ を学習（タスク定義・訓練ログ・学習曲線・予測曲線）
 - **QTFPred の量子畳み込み回路**（4量子ビット, 36パラメータ）の忠実再現と、DNA 配列への適用デモ
 
 ---
@@ -60,9 +60,6 @@
 量子計算には **[PennyLane](https://pennylane.ai/)**（Xanadu 社の量子計算・量子機械学習ライブラリ）を使います。
 
 - Colab 上では、各ノートブック冒頭のセルが `pennylane==0.42.3` を自動でインストールします（NumPy・matplotlib・PyTorch は Colab に標準搭載）。
-- 本ハンズオンで紹介する原著 **QTFPred** は `pennylane==0.32.0` で実装されていますが、ここで使う API
-  (`AngleEmbedding`, `StronglyEntanglingLayers`, `qml.qnn.TorchLayer` など) は最新版でも同一に動作します。
-  Colab で確実に動かすため、検証済みの安定版 `0.42.3` を使用しています。
 
 ### ローカルで実行する場合
 
@@ -108,9 +105,13 @@ jupyter notebook   # PartA_*.ipynb / PartB_*.ipynb を開いて上から実行
 - [量子テレポーテーションを回路図と計算式で確認してみよう](https://www.leapleaper.jp/2023/05/25/check-quantum-teleportation-with-circuit-diagram-and-formulas/)
 - [AlphaQubit: 人工知能が加速する量子コンピューター実現への道](https://www.leapleaper.jp/2025/01/09/alphaqubit-ai-accelerates-the-road2quantum-computing/)
 
-### さらに学ぶための教材
+### さらに学ぶための教材・参考文献
 - [PennyLane Demos](https://pennylane.ai/qml/) — 量子機械学習のチュートリアル集
-- Mitarai et al., "Quantum Circuit Learning", *Phys. Rev. A* 98, 032309 (2018) — QCL の原典
+- 東京大学 ICEPP [量子コンピューティング・ワークブック](https://utokyo-icepp.github.io/qc-workbook/ja/) — 日本語の体系的入門
+- Nielsen & Chuang, *Quantum Computation and Quantum Information*, Cambridge (2010) — 量子計算の標準教科書
+- Mitarai et al., "Quantum Circuit Learning", *Phys. Rev. A* **98**, 032309 (2018), [arXiv:1803.00745](https://arxiv.org/abs/1803.00745) — QCL の原典（PART B の土台）
+- Biamonte et al., "Quantum Machine Learning", *Nature* **549**, 195 (2017), [arXiv:1611.09347](https://arxiv.org/abs/1611.09347) — QML レビュー
+- Cerezo et al., "Variational Quantum Algorithms", *Nat. Rev. Phys.* **3**, 625 (2021), [arXiv:2012.09265](https://arxiv.org/abs/2012.09265) — 変分量子アルゴリズム レビュー
 
 ---
 

@@ -1,14 +1,9 @@
-# Hands-on dependencies (for LOCAL execution; Google Colab installs these automatically)
-#
-# The notebooks pin PennyLane 0.42.3 (a Colab-compatible, verified stable release).
-# NOTE: the original QTFPred research uses pennylane==0.32.0. The circuit API
-#       (AngleEmbedding, StronglyEntanglingLayers, qml.qnn.TorchLayer, ...) is identical,
-#       so the hands-on code behaves the same on both versions.
+# Hands-on dependencies (for LOCAL execution; Google Colab installs these automatically).
+# The notebooks pin PennyLane 0.42.3, a Colab-compatible verified stable release.
 
 pennylane==0.42.3
 numpy>=1.26
 matplotlib>=3.5
-scikit-learn>=1.1
 torch>=2.0
 
 # For (re)generating the notebooks from tools/build_notebooks.py and running locally
