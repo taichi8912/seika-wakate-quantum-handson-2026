@@ -788,7 +788,7 @@ PART A で学んだ重ね合わせ・もつれ・測定を部品に、ここで�
 2. データの **Angle encoding**（古典データを量子状態に載せる）
 3. **変分量子回路**（学習するパラメータ＝回転角）
 4. 期待値測定と**勾配学習**（なぜ学習できるのか）
-5. **回帰タスクの実装**：非線形関数 $\sin(2\pi x)$ を量子回路で近似（訓練ログ・学習曲線・予測曲線）
+5. **回帰タスクの実装**：非線形関数 $\sin(2\pi x)$ を量子回路で近似（train/test 分割・訓練ログ・学習曲線・**未知データでの評価**）
 6. **QTFPred の量子畳み込み回路**（4量子ビット, 36パラメータ）を実機構成で再現
 7. なぜ少データで頑健なのか（誠実な現状認識）
 """))
@@ -1008,6 +1008,11 @@ plt.tight_layout(); plt.show()
 | **学習するパラメータ** | 変分回路の**回転角 $\theta$**（量子側）＋ 読み出し線形層の重み（古典側のごく少数） |
 | **損失** | 平均二乗誤差 (MSE) |
 | **最適化** | PyTorch の Adam（勾配降下） |
+| **評価** | データを **訓練用 / テスト用に分割**。学習は訓練用だけで行い、**学習中に一度も見せていない held-out テストデータ**で予測精度（test MSE）を測る＝**未知データへの汎化**を評価 |
+
+> **重要（なぜ分けるのか）**: 学習に使ったデータ（既知）を当てられても意味がありません。機械学習で本当に知りたいのは
+> 「**まだ見ていないデータをどれだけ当てられるか**」です。そこで全データの一部を **テスト用に取り分け（held-out）**、
+> 学習にはいっさい使わず、最後の評価だけに使います。train と test の両方の誤差を見れば、丸暗記（過学習）か汎化かも判別できます。
 
 **ポイント（量子パラメータの居場所）**: 学習で動くのは主に `StronglyEntanglingLayers` の中の回転角 $\theta$ です。
 最後の線形層は「4つの $\langle Z\rangle$ をどう混ぜて1つの出力にするか」を担う**古典の読み出し**で、QTFPred の「量子畳み込み＋古典層」の縮図にもなっています。
@@ -1018,15 +1023,24 @@ plt.tight_layout(); plt.show()
 """))
 
     cells.append(code(r"""
-# ---- (1) data : noisy samples of the target nonlinear function f(x) = sin(2*pi*x) ----
+# ---- (1) data : noisy samples of f(x) = sin(2*pi*x), split into TRAIN and held-out TEST ----
 np.random.seed(0)                                       # fix the noise so results are reproducible
 def target_fn(x):
     return np.sin(2 * np.pi * x)
 
-n_data = 40
-x_train = np.linspace(0.0, 1.0, n_data)
-y_clean = target_fn(x_train)
-y_train = y_clean + 0.05 * np.random.randn(n_data)      # add a little measurement noise
+n_data = 60
+x_all = np.linspace(0.0, 1.0, n_data)
+y_all = target_fn(x_all) + 0.05 * np.random.randn(n_data)      # noisy observations
+
+# hold out ~30% of the points as TEST data that the model will NEVER see during training
+rng = np.random.RandomState(1)
+perm = rng.permutation(n_data)
+n_test = 18
+test_idx  = np.sort(perm[:n_test])
+train_idx = np.sort(perm[n_test:])
+x_train, y_train = x_all[train_idx], y_all[train_idx]   # used to fit the model
+x_test,  y_test  = x_all[test_idx],  y_all[test_idx]    # held out: used only to evaluate
+print(f"{len(x_train)} training points  |  {len(x_test)} held-out test points (unseen during training)")
 
 # ---- (2) model : 4-qubit quantum circuit (theta) + a tiny classical linear readout ----
 n_qubits = 4
@@ -1053,72 +1067,81 @@ n_q = sum(p.numel() for n, p in model.named_parameters() if n.startswith("q."))
 n_c = sum(p.numel() for n, p in model.named_parameters() if n.startswith("readout"))
 print(f"trainable params: quantum theta = {n_q}, classical readout = {n_c}, total = {n_q + n_c}")
 
-# feed the SAME scalar x to all 4 wires -> input matrix of shape (n_data, n_qubits)
-X_in = torch.tensor(np.tile(x_train.reshape(-1, 1), (1, n_qubits)), dtype=torch.float32)
-y_t  = torch.tensor(y_train, dtype=torch.float32)
+# feed the SAME scalar x to all 4 wires -> input matrix of shape (n_points, n_qubits)
+def to_input(x):
+    return torch.tensor(np.tile(np.asarray(x).reshape(-1, 1), (1, n_qubits)), dtype=torch.float32)
+X_train, y_tr = to_input(x_train), torch.tensor(y_train, dtype=torch.float32)
+X_test,  y_te = to_input(x_test),  torch.tensor(y_test,  dtype=torch.float32)
 
 # draw the circuit once so we can see what is being trained
-fig, ax = qml.draw_mpl(qnode)(X_in[0], model.q.weights.detach().numpy())
+fig, ax = qml.draw_mpl(qnode)(X_train[0], model.q.weights.detach().numpy())
 ax.set_title("Quantum regression circuit (4 qubits): encode x -> U(theta) -> 4x <Z>")
 plt.show()
 """))
 
     cells.append(code(r"""
-# ---- (3) train : minimise MSE with Adam, printing a training log ----
+# ---- (3) train : fit on the TRAINING set only; track loss on TRAIN and held-out TEST ----
 opt = torch.optim.Adam(model.parameters(), lr=0.05)
 loss_fn = torch.nn.MSELoss()
 n_epochs = 200
-hist_loss = []
-print("training log (MSE loss):")
+hist_train, hist_test = [], []
+print("training log (MSE on train  /  MSE on held-out test):")
 for epoch in range(1, n_epochs + 1):
     opt.zero_grad()
-    pred = model(X_in)
-    loss = loss_fn(pred, y_t)
-    loss.backward(); opt.step()
-    hist_loss.append(loss.item())
+    train_loss = loss_fn(model(X_train), y_tr)     # gradient step uses TRAIN data only
+    train_loss.backward(); opt.step()
+    with torch.no_grad():
+        test_loss = loss_fn(model(X_test), y_te)   # evaluate on UNSEEN test data (no gradient)
+    hist_train.append(train_loss.item()); hist_test.append(test_loss.item())
     if epoch == 1 or epoch % 20 == 0:
-        print(f"  epoch {epoch:3d}/{n_epochs}   MSE = {loss.item():.4f}")
-print(f"final MSE = {hist_loss[-1]:.4f}")
+        print(f"  epoch {epoch:3d}/{n_epochs}   train MSE = {train_loss.item():.4f}   test MSE = {test_loss.item():.4f}")
+print(f"\nFINAL   train MSE = {hist_train[-1]:.4f}   |   test MSE (unseen data) = {hist_test[-1]:.4f}")
 
-# learning curve
+# learning curve: train vs test
 fig, ax = plt.subplots(figsize=(6, 3.4))
-ax.plot(hist_loss, color="#4472C4")
+ax.plot(hist_train, color="#4472C4", label="train MSE")
+ax.plot(hist_test,  color="#E8743B", label="test MSE (held-out)")
 ax.set_xlabel("epoch"); ax.set_ylabel("MSE loss"); ax.set_yscale("log")
-ax.set_title("Learning curve (loss decreases as theta is optimized)")
-ax.grid(alpha=0.3, which="both")
+ax.set_title("Learning curve: train vs held-out test")
+ax.legend(); ax.grid(alpha=0.3, which="both")
 plt.tight_layout(); plt.show()
 """))
 
     cells.append(code(r"""
-# ---- (4) result : the learned function vs the true function ----
+# ---- (4) result : prediction vs truth, showing TRAIN and held-out TEST points ----
 x_grid = np.linspace(0.0, 1.0, 200)
-X_grid = torch.tensor(np.tile(x_grid.reshape(-1, 1), (1, n_qubits)), dtype=torch.float32)
+X_grid = to_input(x_grid)
 with torch.no_grad():
     y_pred = model(X_grid).numpy()
+    test_mse = torch.nn.functional.mse_loss(model(X_test), y_te).item()
 
-fig, ax = plt.subplots(figsize=(6.4, 4.0))
+fig, ax = plt.subplots(figsize=(6.8, 4.2))
 ax.plot(x_grid, target_fn(x_grid), color="#28A745", lw=2, label="true f(x) = sin(2 pi x)")
 ax.plot(x_grid, y_pred, color="#E8743B", lw=2, ls="--", label="quantum model prediction")
-ax.scatter(x_train, y_train, color="#1f4e79", s=22, zorder=5, label="training data (noisy)")
+ax.scatter(x_train, y_train, color="#1f4e79", s=26, zorder=5, label="train data (seen)")
+ax.scatter(x_test, y_test, facecolors="none", edgecolors="#D62728", s=70, linewidths=1.8,
+           zorder=6, label="test data (held-out, UNSEEN)")
 ax.set_xlabel("input x"); ax.set_ylabel("output y")
-ax.set_title("Quantum circuit learning a nonlinear function")
-ax.legend(); ax.grid(alpha=0.3)
+ax.set_title(f"Prediction on unseen data  (held-out test MSE = {test_mse:.4f})")
+ax.legend(loc="upper right", fontsize=8); ax.grid(alpha=0.3)
 plt.tight_layout(); plt.show()
 """))
 
     cells.append(md(r"""
 **結果の読み解き**:
-- 訓練ログの MSE がエポックとともに下がり、学習曲線（対数軸）が右肩下がりになりました。**回転角 $\theta$ が「良い予測をする値」に向かって更新された**証拠です。
-- 予測曲線（オレンジ破線）が真の関数 $\sin(2\pi x)$（緑）に重なり、ノイズの乗った訓練点（青）の**間を滑らかに補間**できています。
-- ここで学習されたのは、ほとんどが**量子回路の回転角 $\theta$** です。量子回路が「学習する関数近似器」として働いていることが体感できます。
+- 学習曲線で、**train MSE（青）だけでなく test MSE（オレンジ）も一緒に下がり**、最後はほぼ同じ低い値に収束しました。これは
+  **学習中に一度も見ていない held-out テストデータ**でも正しく予測できている＝**未知データに汎化できている**ことを意味します（train だけ下がって test が下がらなければ「丸暗記＝過学習」のサインです）。
+- 結果プロットの**赤い白抜き○がテスト点（未知データ）**で、予測曲線（オレンジ破線）がそれらをよく通っています。タイトルの **held-out test MSE** が本当に意味のある性能指標です（訓練に使った青点を当てても意味はありません）。
+- 学習されたのはほとんどが**量子回路の回転角 $\theta$** です。量子回路が「学習する関数近似器」として、未知の入力に対しても妥当な値を返せることが体感できます。
 - 限界も正直に: この回路の表現力は「載せた量子ビット数」で頭打ちになり、もっと細かく振動する関数は苦手です（次の §6 の QTFPred は、データを複数回入れ直す工夫でこの表現力をさらに広げています）。
 """))
 
     cells.append(md(r"""
 ### 体験コーナー — ターゲットや回路を変えてみよう
 
-`new_target`（近似したい関数）や `try_layers`（変分層の数）を変えて、fit がどう変わるか試してみましょう。
-たとえば $\sin(4\pi x)$ のように波が細かくなると、同じ4量子ビットでは近似が難しくなる（=表現力の限界）ことが見えます。
+`new_target`（近似したい関数）や `try_layers`（変分層の数）を変えて、**held-out テストデータ（未知）に対する test MSE** がどう変わるか試しましょう。
+たとえば $\sin(4\pi x)$ のように波が細かくなると、同じ4量子ビットでは近似が難しくなり test MSE が悪化します（=表現力の限界）。
+層を増やすと改善するか、なども確かめられます。
 """))
 
     cells.append(code(r"""
@@ -1130,6 +1153,10 @@ try_epochs = 150
 def train_quick(target, n_layers_, epochs):
     torch.manual_seed(0)
     np.random.seed(0)     # same noise every run -> fair comparison across layer counts
+    # build noisy labels for THIS target, reusing the SAME train/test split as section 5
+    y_all_t = target(x_all) + 0.05 * np.random.randn(n_data)
+    ytr = torch.tensor(y_all_t[train_idx], dtype=torch.float32)
+    yte = torch.tensor(y_all_t[test_idx],  dtype=torch.float32)
     dev_ = qml.device("default.qubit", wires=n_qubits)
     def circ(inputs, weights):
         qml.AngleEmbedding(inputs * np.pi, wires=range(n_qubits), rotation="Y")
@@ -1145,22 +1172,25 @@ def train_quick(target, n_layers_, epochs):
         def forward(self, x):
             return self.readout(self.q(x)).reshape(-1)
     m = M()
-    yc = target(x_train)
-    yt = torch.tensor(yc + 0.05 * np.random.randn(n_data), dtype=torch.float32)
     o = torch.optim.Adam(m.parameters(), lr=0.05); lf = torch.nn.MSELoss()
     for _ in range(epochs):
-        o.zero_grad(); l = lf(m(X_in), yt); l.backward(); o.step()
+        o.zero_grad(); lf(m(X_train), ytr).backward(); o.step()   # train on TRAIN only
     with torch.no_grad():
+        test_mse = lf(m(X_test), yte).item()                      # evaluate on held-out TEST
         yp = m(X_grid).numpy()
-    return float(l.item()), yp
+    return test_mse, yp, y_all_t
 
-final_loss, yp = train_quick(new_target, try_layers, try_epochs)
-print(f"final MSE = {final_loss:.4f}  (layers={try_layers}, epochs={try_epochs})")
-fig, ax = plt.subplots(figsize=(6.4, 4.0))
+test_mse, yp, y_all_t = train_quick(new_target, try_layers, try_epochs)
+print(f"held-out test MSE = {test_mse:.4f}  (layers={try_layers}, epochs={try_epochs})")
+fig, ax = plt.subplots(figsize=(6.8, 4.2))
 ax.plot(x_grid, new_target(x_grid), color="#28A745", lw=2, label="target")
 ax.plot(x_grid, yp, color="#E8743B", lw=2, ls="--", label="prediction")
+ax.scatter(x_all[train_idx], y_all_t[train_idx], color="#1f4e79", s=20, zorder=5, label="train (seen)")
+ax.scatter(x_all[test_idx], y_all_t[test_idx], facecolors="none", edgecolors="#D62728",
+           s=60, linewidths=1.6, zorder=6, label="test (held-out)")
 ax.set_xlabel("input x"); ax.set_ylabel("output y")
-ax.set_title(f"Your experiment (layers={try_layers})"); ax.legend(); ax.grid(alpha=0.3)
+ax.set_title(f"Your experiment (layers={try_layers}, test MSE={test_mse:.4f})")
+ax.legend(fontsize=8); ax.grid(alpha=0.3)
 plt.tight_layout(); plt.show()
 """))
 
@@ -1324,6 +1354,11 @@ QTFPred の動機は「**実験データが足りない TF が多い**」とい�
 
 def write_notebook(cells, path, title):
     nb = nbf.v4.new_notebook()
+    # Assign deterministic cell ids (nbformat would otherwise generate random ids each
+    # run, producing noisy, meaningless diffs and breaking the "reproducible" guarantee).
+    prefix = os.path.splitext(os.path.basename(path))[0].lower()[:6]
+    for i, cell in enumerate(cells):
+        cell["id"] = f"{prefix}-{i:03d}"
     nb["cells"] = cells
     nb["metadata"] = {
         "kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
